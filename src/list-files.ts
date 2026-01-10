@@ -1,13 +1,15 @@
-import { ai } from "./ai";
+import { GeminiUtils } from "./utils/gemini.utils";
+
+const geminiUtils = new GeminiUtils();
 
 export async function listFiles() {
-  return (await ai.files.list()).page.map((file) => ({
-    name: file.name,
-    state: file.state,
-    uri: file.uri,
-    mime: file.mimeType,
-    displayName: file.displayName,
-  }));
+  const listFilesResult = await geminiUtils.listFiles();
+
+  if (!listFilesResult.success) {
+    throw new Error(`[ERROR] Failed to list files: ${listFilesResult.error}`);
+  }
+
+  return listFilesResult.data;
 }
 
 // CLI

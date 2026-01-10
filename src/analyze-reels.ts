@@ -1,8 +1,12 @@
 import { createPartFromUri, createUserContent } from "@google/genai";
 import z from "zod/v3";
 import zodToJsonSchema from "zod-to-json-schema";
-import { ai } from "./ai";
+import { GeminiUtils } from "./utils/gemini.utils";
 import { uploadFiles } from "./upload-files";
+import { ChromaUtils } from "./utils/chroma.utils";
+
+const chromaUtils = new ChromaUtils();
+const geminiUtils = new GeminiUtils();
 
 const analysisSchema = z.object({
   nicheSummary: z
@@ -36,7 +40,7 @@ export async function analyzeReels(
   console.log(`[INFO] Analyzing ${files.length} files...`);
 
   const start = performance.now();
-  const res = await ai.models.generateContent({
+  const generateResult = await geminiUtils.generateContent({
     model: "gemini-2.5-flash",
     contents: createUserContent([
       ...files.map((file) => createPartFromUri(file.uri, file.mimeType)),
@@ -56,13 +60,40 @@ Be descriptive and specific. The summaries should capture the essence of the cre
   });
   const timeTakenMs = performance.now() - start;
 
+  if (!generateResult.success) {
+    throw new Error(`Failed to generate summaries: ${generateResult.error}`);
+  }
+
   const analysisResult = analysisSchema.safeParse(
-    JSON.parse(res.text as string),
+    JSON.parse(generateResult.data.text as string),
   );
 
   if (!analysisResult.success) {
-    console.error(analysisResult.error.format());
-    throw new Error("Failed to parse analysis result");
+    throw new Error(`Failed to parse analysis result: ${analysisResult.error}`);
+  }
+
+  const loadResult = await chromaUtils.loadDocuments([
+    {
+      collectionName: "niche-summaries",
+      documents: [analysisResult.data.nicheSummary],
+      metadatas: [{ username: "arunairr" }],
+    },
+    {
+      collectionName: "style-summaries",
+      documents: [analysisResult.data.styleSummary],
+      metadatas: [{ username: "arunairr" }],
+    },
+    {
+      collectionName: "target-audience-summaries",
+      documents: [analysisResult.data.targetAudienceSummary],
+      metadatas: [{ username: "arunairr" }],
+    },
+  ]);
+
+  if (!loadResult.success) {
+    throw new Error(
+      `Failed to load documents into chroma: ${loadResult.error}`,
+    );
   }
 
   return { result: analysisResult.data, timeTakenMs };

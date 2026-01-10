@@ -1,32 +1,45 @@
 import { FileState } from "@google/genai";
 import { sleep } from "bun";
-import { ai } from "./ai";
+import { GeminiUtils } from "./utils/gemini.utils";
 
 const MAX_WAIT_MS = 2 * 60 * 1000;
 const INITIAL_DELAY_MS = 500;
 const MAX_DELAY_MS = 5000;
+
+const geminiUtils = new GeminiUtils();
 
 export async function uploadFile(path: string) {
   const displayName = `reel/${path
     .replace(/\.mp4$/, "")
     .split("/")
     .pop()}`;
-  const res = await ai.files.upload({
-    file: path,
-    config: { mimeType: "video/mp4", displayName },
-  });
+  const uploadResult = await geminiUtils.uploadFile(
+    path,
+    "video/mp4",
+    displayName,
+  );
+
+  if (!uploadResult.success) {
+    throw new Error(`[ERROR] Failed to upload file: ${uploadResult.error}`);
+  }
 
   let delay = INITIAL_DELAY_MS;
   const start = Date.now();
 
   while (true) {
-    const file = await ai.files.get({ name: res.name as string });
-    const state = file.state as FileState;
+    const getFileResult = await geminiUtils.getFile(
+      uploadResult.data.name as string,
+    );
+
+    if (!getFileResult.success) {
+      throw new Error(`[ERROR] Failed to get file: ${getFileResult.error}`);
+    }
+    const state = getFileResult.data.state as FileState;
 
     console.log(`[INFO] ${path} state: ${state}`);
 
     if (state === FileState.FAILED) {
-      throw new Error(`Failed to process ${path}`);
+      throw new Error(`[ERROR] Failed to process ${path}`);
     }
 
     if (state === FileState.ACTIVE) break;
@@ -40,9 +53,9 @@ export async function uploadFile(path: string) {
   }
 
   return {
-    uri: res.uri as string,
-    mimeType: res.mimeType as string,
-    displayName: res.displayName as string,
+    uri: uploadResult.data.uri as string,
+    mimeType: uploadResult.data.mimeType as string,
+    displayName: uploadResult.data.displayName as string,
   };
 }
 
